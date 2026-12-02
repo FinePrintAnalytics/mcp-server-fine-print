@@ -1,12 +1,12 @@
 [project]
 name = "mcp-server-fine-print"
-version = "0.1.0"
-description = "Fine Print Analytics NBA data server for Claude Desktop and other MCP clients"
+version = "0.2.0"
+description = "Free NBA injury and rotation data for Claude: who gets minutes when a player is out, stats without a teammate, player vs team, tonight's projected minutes"
+keywords = ["nba", "basketball", "injuries", "fantasy", "mcp", "claude"]
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Fine Print Analytics" }]
-keywords = ["nba", "betting", "analytics", "mcp", "claude"]
 dependencies = [
     "mcp>=1.2.0",
     "httpx>=0.27.0",

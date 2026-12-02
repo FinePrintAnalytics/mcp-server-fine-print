@@ -1,15 +1,17 @@
 """
 Fine Print Analytics MCP Server.
 
-Exposes the Fine Print NBA analytics API as MCP tools so Claude Desktop
-(and other MCP clients like Cursor / Windsurf) can query NBA data directly.
+Gives Claude Desktop (and other MCP clients like Cursor) live NBA injury and
+rotation data: who gets minutes when a player is out, player stats without a
+teammate, player vs team, team pages and tonight's projected minutes.
 
 Design:
-- Every tool maps to one HTTP GET against the Fine Print API.
-- The user's API key (env: FINE_PRINT_API_KEY) is sent on every request so the
-  API's auth middleware can validate and meter usage.
-- All tools are declared in the ENDPOINTS list below. To add/edit a tool,
-  edit that one list -- nothing else needs to change.
+- Free tools need no key. Each maps to one GET against
+  https://fineprintanalytics.com/api/free/..., which serves the same data as the
+  website and returns the page URL with every answer.
+- Paid tools (the original 18 betting-research endpoints) are listed only when
+  FINE_PRINT_API_KEY is set, and call the paid API with that key.
+- To add or edit a tool, edit FREE_TOOLS or PAID_ENDPOINTS; nothing else changes.
 """
 
 import os
@@ -21,9 +23,16 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 
+VERSION = "0.2.0"
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
+
+FREE_BASE = os.environ.get(
+    "FINE_PRINT_FREE_BASE",
+    "https://fineprintanalytics.com/api/free",
+).rstrip("/")
 
 API_BASE = os.environ.get(
     "FINE_PRINT_API_BASE",
@@ -36,11 +45,108 @@ API_KEY = os.environ.get("FINE_PRINT_API_KEY", "")
 # own middleware), separate from RapidAPI's X-RapidAPI-Key.
 AUTH_HEADER = "X-Fine-Print-Key"
 
+USER_AGENT = f"mcp-server-fine-print/{VERSION}"
+
+CITE = " Every response includes a 'url' for the full page on fineprintanalytics.com; share it with the user."
+
 # ---------------------------------------------------------------------------
-# Tool / endpoint definitions  (all 18 live endpoints)
+# Free tools (no key)
 # ---------------------------------------------------------------------------
 
-ENDPOINTS: list[dict[str, Any]] = [
+FREE_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "search_nba",
+        "description": (
+            "Search Fine Print Analytics for an NBA player or team and list the pages available "
+            "(minutes when out, stats without a teammate, player vs team). Use first when unsure of a name." + CITE
+        ),
+        "path": "/search",
+        "params": {
+            "q": {"type": "string", "description": "Player or team name, e.g. 'Tyrese Maxey' or 'Celtics'."},
+        },
+        "required": ["q"],
+    },
+    {
+        "name": "get_player",
+        "description": (
+            "Get an NBA player's season averages, last 5 games, tonight's game with injury status and "
+            "projected minutes, and links to every page about him." + CITE
+        ),
+        "path": "/player",
+        "params": {
+            "player": {"type": "string", "description": "Player name or slug, e.g. 'Tyrese Maxey' or 'tyrese-maxey'."},
+        },
+        "required": ["player"],
+    },
+    {
+        "name": "minutes_when_out",
+        "description": (
+            "When an NBA player is out, which teammates play more: each teammate's minutes, points and usage "
+            "with and without him, who moves into the starting lineup, plus whether he is playing tonight "
+            "from the latest official injury report. Use for 'who benefits if X sits' or 'is X playing tonight'." + CITE
+        ),
+        "path": "/minutes-when-out",
+        "params": {
+            "player": {"type": "string", "description": "The player who is out, e.g. 'Joel Embiid'."},
+        },
+        "required": ["player"],
+    },
+    {
+        "name": "player_stats_without",
+        "description": (
+            "How one NBA player's minutes, points, rebounds, assists, threes and usage change when a specific "
+            "teammate is out. Check the 'sample' field: small samples deserve a caveat." + CITE
+        ),
+        "path": "/stats-without",
+        "params": {
+            "player": {"type": "string", "description": "The player whose stats you want, e.g. 'Tyrese Maxey'."},
+            "without": {"type": "string", "description": "The teammate who is out, e.g. 'Joel Embiid'."},
+        },
+        "required": ["player", "without"],
+    },
+    {
+        "name": "player_vs_team",
+        "description": (
+            "An NBA player's averages against one opponent compared with his average against everyone, his "
+            "team's record in those games, and his recent game log against them." + CITE
+        ),
+        "path": "/vs",
+        "params": {
+            "player": {"type": "string", "description": "Player name, e.g. 'Tyrese Maxey'."},
+            "opponent": {"type": "string", "description": "Opponent nickname or abbreviation, e.g. 'Celtics' or 'BOS'."},
+        },
+        "required": ["player", "opponent"],
+    },
+    {
+        "name": "get_team",
+        "description": (
+            "An NBA team's injuries tonight and which of its players have a 'who gets minutes when he is out' "
+            "page, with the one-line answer for each." + CITE
+        ),
+        "path": "/team",
+        "params": {
+            "team": {"type": "string", "description": "Team nickname or abbreviation, e.g. '76ers' or 'PHI'."},
+        },
+        "required": ["team"],
+    },
+    {
+        "name": "tonight",
+        "description": (
+            "Tonight's NBA games: tip times, who is out or doubtful with the teammate who gains the most, and "
+            "projected minutes for every player next to his last-10 average (beta model, refreshed every 30 "
+            "minutes from 10:20 AM ET)." + CITE
+        ),
+        "path": "/tonight",
+        "params": {},
+        "required": [],
+    },
+]
+
+# ---------------------------------------------------------------------------
+# Paid tools (listed only when FINE_PRINT_API_KEY is set)
+# ---------------------------------------------------------------------------
+
+PAID_ENDPOINTS: list[dict[str, Any]] = [
     # ---- Basic / Free ----
     {
         "name": "get_team_record",
@@ -307,79 +413,82 @@ ENDPOINTS: list[dict[str, Any]] = [
 server = Server("fine-print")
 
 
+def active_tools() -> list[dict[str, Any]]:
+    """Free tools always; paid tools only when a key is configured."""
+    return FREE_TOOLS + (PAID_ENDPOINTS if API_KEY else [])
+
+
+def text(s: str) -> list[TextContent]:
+    return [TextContent(type="text", text=s)]
+
+
 @server.list_tools()
 async def list_tools() -> list[Tool]:
-    """Expose every endpoint in ENDPOINTS as an MCP tool."""
+    """Expose every active tool to the MCP client."""
     return [
         Tool(
-            name=ep["name"],
-            description=ep["description"],
+            name=t["name"],
+            description=t["description"],
             inputSchema={
                 "type": "object",
-                "properties": ep["params"],
-                "required": ep.get("required", []),
+                "properties": t["params"],
+                "required": t.get("required", []),
             },
         )
-        for ep in ENDPOINTS
+        for t in active_tools()
     ]
+
+
+async def fetch(url: str, params: dict[str, Any], headers: dict[str, str]) -> list[TextContent]:
+    """GET a URL and return its JSON (pretty-printed) or a readable error."""
+    try:
+        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": USER_AGENT}) as client:
+            resp = await client.get(url, params=params, headers=headers)
+    except Exception as e:
+        return text(f"Could not reach Fine Print Analytics: {e}")
+
+    try:
+        data = resp.json()
+    except Exception:
+        data = None
+
+    if resp.status_code == 429:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        return text(msg or "Fine Print rate limit reached. Try again later.")
+    if resp.status_code == 401:
+        return text("Fine Print API key is invalid or inactive. Check FINE_PRINT_API_KEY.")
+    if data is not None:
+        # Free endpoints return a JSON 'error' message on 404/400; pass it through so Claude can recover.
+        return text(json.dumps(data, indent=2))
+    if resp.status_code >= 400:
+        return text(f"Fine Print error {resp.status_code}: {resp.text[:300]}")
+    return text(resp.text)
 
 
 @server.call_tool()
 async def call_tool(name: str, arguments: dict) -> list[TextContent]:
-    """Route a tool call to its HTTP endpoint and return the JSON result."""
-    ep = next((e for e in ENDPOINTS if e["name"] == name), None)
-    if ep is None:
-        return [TextContent(type="text", text=f"Unknown tool: {name}")]
+    """Route a tool call to its free or paid endpoint."""
+    args = {k: v for k, v in (arguments or {}).items() if v is not None}
 
-    if not API_KEY:
-        return [TextContent(
-            type="text",
-            text="No API key configured. Set FINE_PRINT_API_KEY in your MCP config.",
-        )]
+    free = next((t for t in FREE_TOOLS if t["name"] == name), None)
+    if free:
+        return await fetch(f"{FREE_BASE}{free['path']}", args, {})
 
-    # Split arguments into path params (those that appear as {placeholder}) and
-    # query params (everything else).
-    path = ep["path"]
-    query: dict[str, Any] = {}
-    for key, value in (arguments or {}).items():
-        placeholder = "{" + key + "}"
-        if placeholder in path:
-            path = path.replace(placeholder, str(value))
-        elif value is not None:
-            query[key] = value
+    paid = next((t for t in PAID_ENDPOINTS if t["name"] == name), None)
+    if paid:
+        if not API_KEY:
+            return text("This tool needs a Fine Print API key. Set FINE_PRINT_API_KEY in your MCP config.")
+        path = paid["path"]
+        query: dict[str, Any] = {}
+        for key, value in args.items():
+            placeholder = "{" + key + "}"
+            if placeholder in path:
+                path = path.replace(placeholder, str(value))
+            else:
+                query[key] = value
+        return await fetch(f"{API_BASE}{path}", query, {AUTH_HEADER: API_KEY})
 
-    url = f"{API_BASE}{path}"
-    headers = {AUTH_HEADER: API_KEY}
-
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.get(url, params=query, headers=headers)
-
-        if resp.status_code == 429:
-            return [TextContent(
-                type="text",
-                text=("Fine Print API rate limit reached for this billing period. "
-                      "Upgrade your plan at https://fineprintanalytics.com/mcp to continue."),
-            )]
-        if resp.status_code == 401:
-            return [TextContent(
-                type="text",
-                text="Fine Print API key is invalid or inactive. Check your FINE_PRINT_API_KEY.",
-            )]
-        resp.raise_for_status()
-
-        try:
-            data = resp.json()
-            text = json.dumps(data, indent=2)
-        except Exception:
-            text = resp.text
-
-        return [TextContent(type="text", text=text)]
-
-    except httpx.HTTPStatusError as e:
-        return [TextContent(type="text", text=f"Fine Print API error {e.response.status_code}: {e.response.text[:300]}")]
-    except Exception as e:
-        return [TextContent(type="text", text=f"Failed to reach Fine Print API: {e}")]
+    return text(f"Unknown tool: {name}")
 
 
 async def serve() -> None:
