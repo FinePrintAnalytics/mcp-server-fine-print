@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.FinePrintAnalytics/mcp-server-fine-print -->
 # Fine Print Analytics MCP Server
 
 Free NBA injury and rotation data for Claude Desktop, Cursor and any MCP client. No API key needed.

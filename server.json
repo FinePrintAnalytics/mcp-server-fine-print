@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.FinePrintAnalytics/mcp-server-fine-print",
+  "description": "Free NBA injury and rotation data: who gets minutes when a player is out, tonight's minutes",
+  "repository": {
+    "url": "https://github.com/FinePrintAnalytics/mcp-server-fine-print",
+    "source": "github",
+    "id": "1480742091"
+  },
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "mcp-server-fine-print",
+      "version": "0.2.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "description": "Optional. Fine Print API key to also enable the 18 paid research tools; free tools need no key.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true,
+          "name": "FINE_PRINT_API_KEY"
+        }
+      ]
+    }
+  ]
+}
