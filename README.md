@@ -1,41 +1,50 @@
-# mcp-server-fine-print
+# Fine Print Analytics MCP Server
 
-NBA analytics data for Claude Desktop, Cursor, Windsurf, and other MCP clients — powered by [Fine Print Analytics](https://fineprintanalytics.com).
+Free NBA injury and rotation data for Claude Desktop, Cursor and any MCP client. No API key needed.
 
-Ask Claude about referee tendencies, pace mismatches, travel fatigue, team form, and player streaks. The server queries the Fine Print API in real time.
+Ask things like:
 
-## Setup
+- "Who gets more minutes when Tyrese Maxey is out?"
+- "How does LeBron James play without Joel Embiid?"
+- "What NBA games are on tonight, and who's out?"
+- "How does Jalen Brunson do against the Celtics?"
 
-1. Get an API key at https://fineprintanalytics.com/mcp
-2. Add to your `claude_desktop_config.json`:
+Every answer links to the full page on [fineprintanalytics.com](https://fineprintanalytics.com), rebuilt every night from NBA box scores and the official NBA injury report.
+
+## Tools
+
+| Tool | What it answers |
+| --- | --- |
+| `search_nba` | Find a player or team and the pages available |
+| `get_player` | Season averages, last 5 games, tonight's status and projected minutes |
+| `minutes_when_out` | Who plays more when a player is out, and whether he's playing tonight |
+| `player_stats_without` | How a player's stats change when a teammate sits |
+| `player_vs_team` | A player's averages against one opponent vs. everyone |
+| `get_team` | A team's injuries tonight and its injury-impact pages |
+| `tonight` | Tonight's games, who's out, and projected minutes for every player |
+
+## Setup (Claude Desktop)
+
+Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config), then restart Claude:
 
 ```json
 {
   "mcpServers": {
     "fine-print": {
       "command": "uvx",
-      "args": ["mcp-server-fine-print"],
-      "env": {
-        "FINE_PRINT_API_KEY": "YOUR_API_KEY"
-      }
+      "args": ["mcp-server-fine-print"]
     }
   }
 }
 ```
 
-3. Restart Claude Desktop.
+Requires [uv](https://docs.astral.sh/uv/). The same block works in Cursor and other MCP clients.
 
-## Available tools
+## Notes
 
-- `get_team_record` — win/loss with home/away splits
-- `get_team_pace` — pace (possessions/game) with rolling averages
-- `get_team_rolling_averages` — last 5 / last 10 form
-- `get_head_to_head` — head-to-head records
-- `get_referee_tendencies` — referee home win % and over/under rates
-- `get_team_referee_record` — team ATS record by referee
-- `get_travel_data` — travel distance, timezone lag, back-to-backs
-- `get_player_streaks` — hot/cold streak data
-- `get_game_ats_results` — historical ATS and over/under outcomes
+- Free use is rate-limited per IP to keep the service fast for everyone.
+- Projected minutes are a beta model, refreshed every 30 minutes on game days.
+- Existing API subscribers: set `FINE_PRINT_API_KEY` in `env` to also get the original 18 research tools.
 
 ## License
 
