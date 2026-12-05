@@ -1,0 +1,78 @@
+"""
+Hosted Fine Print MCP server (Streamable HTTP).
+
+People add https://<host>/mcp as a custom connector in Claude, ChatGPT or
+Cursor, with no install. Same free tools as the stdio server; paid tools are
+never exposed here.
+
+Stateless and JSON-only, so every request stands alone and Cloud Run can
+scale to zero or to several instances without session stickiness.
+
+Run locally:  python -m mcp_server_fine_print.http_app   (then POST to http://localhost:8080/mcp)
+"""
+
+import contextlib
+import os
+
+import uvicorn
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from . import server as srv
+
+# Hosted: free tools only, whatever FINE_PRINT_API_KEY says.
+srv.HOSTED = True
+
+session_manager = StreamableHTTPSessionManager(
+    app=srv.server,
+    stateless=True,
+    json_response=True,
+)
+
+
+class MCPEndpoint:
+    """Raw ASGI app for /mcp (a class, so Starlette routes /mcp without a /mcp/ redirect)."""
+
+    async def __call__(self, scope, receive, send):
+        await session_manager.handle_request(scope, receive, send)
+
+
+async def info(request: Request) -> JSONResponse:
+    return JSONResponse({
+        "name": "Fine Print Analytics MCP server",
+        "version": srv.VERSION,
+        "mcp_endpoint": "/mcp",
+        "tools": [t["name"] for t in srv.FREE_TOOLS],
+        "docs": "https://fineprintanalytics.com/mcp",
+    })
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app):
+    async with session_manager.run():
+        yield
+
+
+app = Starlette(
+    routes=[
+        Route("/", endpoint=info),
+        Route("/mcp", endpoint=MCPEndpoint()),
+    ],
+    lifespan=lifespan,
+)
+
+
+def main() -> None:
+    """Entry point for the mcp-server-fine-print-http command (Cloud Run sets PORT)."""
+    uvicorn.run(
+        app,
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "8080")),
+    )
+
+
+if __name__ == "__main__":
+    main()

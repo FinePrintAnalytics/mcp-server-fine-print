@@ -1,6 +1,6 @@
 [project]
 name = "mcp-server-fine-print"
-version = "0.2.1"
+version = "0.3.0"
 description = "Free NBA injury and rotation data for Claude: who gets minutes when a player is out, stats without a teammate, player vs team, tonight's projected minutes"
 keywords = ["nba", "basketball", "injuries", "fantasy", "mcp", "claude"]
 readme = "README.md"
@@ -8,12 +8,20 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Fine Print Analytics" }]
 dependencies = [
-    "mcp>=1.2.0,<2",
+    "mcp>=1.9.0,<2",
     "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+# Only the hosted (HTTP) server needs these; the stdio install stays small.
+hosted = [
+    "uvicorn>=0.30",
+    "starlette>=0.37",
 ]
 
 [project.scripts]
 mcp-server-fine-print = "mcp_server_fine_print:main"
+mcp-server-fine-print-http = "mcp_server_fine_print.http_app:main"
 
 [build-system]
 requires = ["hatchling"]

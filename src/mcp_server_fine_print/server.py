@@ -23,7 +23,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -40,6 +40,14 @@ API_BASE = os.environ.get(
 ).rstrip("/")
 
 API_KEY = os.environ.get("FINE_PRINT_API_KEY", "")
+
+# Hosted mode (the public URL at /mcp): free tools only, never the paid ones,
+# whatever env vars are set. http_app.py turns this on.
+HOSTED = False
+
+# Shared secret the hosted server sends to the free API along with the caller's
+# IP, so the free API can rate-limit each caller instead of the server's own IP.
+HOSTED_SECRET = os.environ.get("FINE_PRINT_HOSTED_SECRET", "")
 
 # Direct MCP customers authenticate with our own key header (validated by our
 # own middleware), separate from RapidAPI's X-RapidAPI-Key.
@@ -134,7 +142,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
         "description": (
             "Tonight's NBA games: tip times, who is out or doubtful with the teammate who gains the most, and "
             "projected minutes for every player next to his last-10 average (beta model, refreshed every 30 "
-            "minutes from 10:20 AM ET)." + CITE
+            "minutes from 6:20 AM ET)." + CITE
         ),
         "path": "/tonight",
         "params": {},
@@ -410,12 +418,34 @@ PAID_ENDPOINTS: list[dict[str, Any]] = [
 # Server implementation
 # ---------------------------------------------------------------------------
 
-server = Server("fine-print")
+server = Server("fine-print", version=VERSION)
 
 
 def active_tools() -> list[dict[str, Any]]:
-    """Free tools always; paid tools only when a key is configured."""
-    return FREE_TOOLS + (PAID_ENDPOINTS if API_KEY else [])
+    """Free tools always; paid tools only when a key is configured and not hosted."""
+    return FREE_TOOLS + (PAID_ENDPOINTS if API_KEY and not HOSTED else [])
+
+
+def caller_headers() -> dict[str, str]:
+    """When hosted, pass the caller's IP to the free API (with the shared secret).
+
+    Over stdio there is no HTTP request, so this returns no extra headers.
+    """
+    if not (HOSTED and HOSTED_SECRET):
+        return {}
+    try:
+        request = server.request_context.request
+    except LookupError:
+        return {}
+    if request is None:
+        return {}
+    # Cloud Run appends the real caller IP as the last X-Forwarded-For entry;
+    # anything before it was supplied by the caller and can't be trusted.
+    forwarded = request.headers.get("x-forwarded-for", "")
+    ip = forwarded.split(",")[-1].strip() if forwarded else (request.client.host if request.client else "")
+    if not ip:
+        return {}
+    return {"X-Fine-Print-Hosted": HOSTED_SECRET, "X-Fine-Print-Client-IP": ip}
 
 
 def text(s: str) -> list[TextContent]:
@@ -472,10 +502,12 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
     free = next((t for t in FREE_TOOLS if t["name"] == name), None)
     if free:
-        return await fetch(f"{FREE_BASE}{free['path']}", args, {})
+        return await fetch(f"{FREE_BASE}{free['path']}", args, caller_headers())
 
     paid = next((t for t in PAID_ENDPOINTS if t["name"] == name), None)
     if paid:
+        if HOSTED:
+            return text(f"Unknown tool: {name}")
         if not API_KEY:
             return text("This tool needs a Fine Print API key. Set FINE_PRINT_API_KEY in your MCP config.")
         path = paid["path"]
