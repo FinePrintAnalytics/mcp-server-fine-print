@@ -7,12 +7,18 @@
     "source": "github",
     "id": "1480742091"
   },
-  "version": "0.2.1",
+  "version": "0.3.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.fineprintanalytics.com/mcp"
+    }
+  ],
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "mcp-server-fine-print",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
