@@ -11,18 +11,26 @@ Design:
   website and returns the page URL with every answer.
 - To add or edit a tool, edit FREE_TOOLS; nothing else changes.
 - 0.3.1 removed the original betting-research tools: the API behind them was retired.
+- 0.3.2 tags the page URLs in every answer with utm_source=mcp (utm_medium = tool,
+  utm_campaign = hosted or local) so visits from MCP answers show up in analytics,
+  and the hosted server logs one JSON line per tool call (tool, arguments, result,
+  an anonymous daily caller id) for usage counts. Nothing is logged over stdio.
 """
 
 import os
+import sys
 import json
+import hashlib
+from datetime import date
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 import httpx
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -204,13 +212,70 @@ async def list_tools() -> list[Tool]:
     ]
 
 
-async def fetch(url: str, params: dict[str, Any], headers: dict[str, str]) -> list[TextContent]:
-    """GET a URL and return its JSON (pretty-printed) or a readable error."""
+def tag_url(url: str, tool: str) -> str:
+    """Add MCP campaign tags to a fineprintanalytics.com page URL (not API, static or
+    already-tagged URLs), so a click from an MCP answer is counted as utm_source=mcp."""
+    parts = urlsplit(url)
+    if parts.netloc not in ("fineprintanalytics.com", "www.fineprintanalytics.com"):
+        return url
+    if parts.path.startswith(("/api/", "/static/")):
+        return url
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if any(k == "utm_source" for k, _ in query):
+        return url
+    query += [("utm_source", "mcp"), ("utm_medium", tool), ("utm_campaign", "hosted" if HOSTED else "local")]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", urlencode(query), parts.fragment))
+
+
+def tag_urls(data: Any, tool: str) -> Any:
+    """Walk a JSON answer and tag every fineprintanalytics.com page URL in it."""
+    if isinstance(data, dict):
+        return {k: tag_urls(v, tool) for k, v in data.items()}
+    if isinstance(data, list):
+        return [tag_urls(v, tool) for v in data]
+    if isinstance(data, str) and data.startswith(("https://fineprintanalytics.com", "https://www.fineprintanalytics.com")):
+        return tag_url(data, tool)
+    return data
+
+
+def caller_id() -> str:
+    """Anonymous id for the hosted caller, stable for one day: a short hash of the IP and
+    the date, so usage can count distinct callers without storing anyone's IP."""
+    ip = caller_headers().get("X-Fine-Print-Client-IP", "")
+    if not ip:
+        return ""
+    return hashlib.sha256(f"{ip}|{date.today().isoformat()}".encode()).hexdigest()[:12]
+
+
+def log_call(tool: str, args: dict[str, Any], result: str) -> None:
+    """Hosted only: one structured log line per tool call (Cloud Run reads JSON on
+    stdout as a structured log entry). Never over stdio, where stdout is the protocol."""
+    if not HOSTED:
+        return
+    entry = {
+        "severity": "INFO",
+        "message": f"mcp tool call {tool}",
+        "event": "mcp_tool_call",
+        "tool": tool,
+        "args": args,
+        "result": result,
+        "caller": caller_id(),
+        "version": VERSION,
+    }
+    try:
+        print(json.dumps(entry), file=sys.stdout, flush=True)
+    except Exception:
+        pass
+
+
+async def fetch(url: str, params: dict[str, Any], headers: dict[str, str], tool: str) -> tuple[list[TextContent], str]:
+    """GET a URL and return its JSON (pretty-printed, page URLs tagged) or a readable
+    error, plus a short result label for the usage log."""
     try:
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": USER_AGENT}) as client:
             resp = await client.get(url, params=params, headers=headers)
     except Exception as e:
-        return text(f"Could not reach Fine Print Analytics: {e}")
+        return text(f"Could not reach Fine Print Analytics: {e}"), "unreachable"
 
     try:
         data = resp.json()
@@ -219,23 +284,27 @@ async def fetch(url: str, params: dict[str, Any], headers: dict[str, str]) -> li
 
     if resp.status_code == 429:
         msg = (data or {}).get("error") if isinstance(data, dict) else None
-        return text(msg or "Fine Print rate limit reached. Try again later.")
+        return text(msg or "Fine Print rate limit reached. Try again later."), "rate_limited"
     if data is not None:
         # Free endpoints return a JSON 'error' message on 404/400; pass it through so Claude can recover.
-        return text(json.dumps(data, indent=2))
+        label = "ok" if resp.status_code < 400 else f"error_{resp.status_code}"
+        return text(json.dumps(tag_urls(data, tool), indent=2)), label
     if resp.status_code >= 400:
-        return text(f"Fine Print error {resp.status_code}: {resp.text[:300]}")
-    return text(resp.text)
+        return text(f"Fine Print error {resp.status_code}: {resp.text[:300]}"), f"error_{resp.status_code}"
+    return text(resp.text), "ok"
 
 
 @server.call_tool()
 async def call_tool(name: str, arguments: dict) -> list[TextContent]:
-    """Route a tool call to its free endpoint."""
+    """Route a tool call to its free endpoint, and log it when hosted."""
     args = {k: v for k, v in (arguments or {}).items() if v is not None}
     tool = next((t for t in FREE_TOOLS if t["name"] == name), None)
     if tool is None:
+        log_call(name, args, "unknown_tool")
         return text(f"Unknown tool: {name}")
-    return await fetch(f"{FREE_BASE}{tool['path']}", args, caller_headers())
+    content, result = await fetch(f"{FREE_BASE}{tool['path']}", args, caller_headers(), name)
+    log_call(name, args, result)
+    return content
 
 
 async def serve() -> None:
