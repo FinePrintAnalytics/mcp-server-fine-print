@@ -68,8 +68,8 @@ Requires [uv](https://docs.astral.sh/uv/). The same block works in Cursor and ot
 ## Notes
 
 - Free use is rate-limited per user to keep the service fast for everyone.
-- Projected minutes are a beta model, refreshed every 30 minutes on game days from 6:20 AM ET.
-- Existing API subscribers: run it locally and set `FINE_PRINT_API_KEY` in `env` to also get the original 18 research tools. The hosted URL offers the free tools only.
+- Projected minutes refresh every 30 minutes on game days from about 6 AM ET.
+- Want the data in your own app? The same data is available as a REST API: see [fineprintanalytics.com/api](https://fineprintanalytics.com/api).
 
 ## License
 

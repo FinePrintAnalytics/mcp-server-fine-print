@@ -2,8 +2,7 @@
 Hosted Fine Print MCP server (Streamable HTTP).
 
 People add https://<host>/mcp as a custom connector in Claude, ChatGPT or
-Cursor, with no install. Same free tools as the stdio server; paid tools are
-never exposed here.
+Cursor, with no install. Same free tools as the stdio server.
 
 Stateless and JSON-only, so every request stands alone and Cloud Run can
 scale to zero or to several instances without session stickiness.
@@ -23,7 +22,7 @@ from starlette.routing import Route
 
 from . import server as srv
 
-# Hosted: free tools only, whatever FINE_PRINT_API_KEY says.
+# Hosted: pass each caller's IP to the free API for per-caller rate limits.
 srv.HOSTED = True
 
 session_manager = StreamableHTTPSessionManager(
@@ -50,6 +49,18 @@ async def info(request: Request) -> JSONResponse:
     })
 
 
+async def glama(request: Request) -> JSONResponse:
+    """Lets Glama verify who maintains this hosted connector (claims the listing).
+    The email comes from GLAMA_MAINTAINER_EMAIL so it isn't hardcoded in the repo."""
+    email = os.environ.get("GLAMA_MAINTAINER_EMAIL", "")
+    if not email:
+        return JSONResponse({"error": "not configured"}, status_code=404)
+    return JSONResponse({
+        "$schema": "https://glama.ai/mcp/schemas/connector.json",
+        "maintainers": [{"email": email}],
+    })
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app):
     async with session_manager.run():
@@ -59,6 +70,7 @@ async def lifespan(app):
 app = Starlette(
     routes=[
         Route("/", endpoint=info),
+        Route("/.well-known/glama.json", endpoint=glama),
         Route("/mcp", endpoint=MCPEndpoint()),
     ],
     lifespan=lifespan,
