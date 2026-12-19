@@ -15,6 +15,10 @@ Design:
   utm_campaign = hosted or local) so visits from MCP answers show up in analytics,
   and the hosted server logs one JSON line per tool call (tool, arguments, result,
   an anonymous daily caller id) for usage counts. Nothing is logged over stdio.
+- 0.4.0 (Dec 2026, for the Claude and ChatGPT directories): every tool has a human title
+  and read-only annotations (readOnlyHint, no side effects); new depth_chart tool (projected
+  starting lineup and depth chart); answer links carry the calling client's name in
+  utm_campaign (e.g. claude-ai, openai-mcp) so each directory's traffic shows separately.
 """
 
 import os
@@ -30,7 +34,12 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 
-VERSION = "0.3.2"
+try:  # tool annotations arrived in MCP spec 2025-03-26; older libraries just skip them
+    from mcp.types import ToolAnnotations
+except ImportError:  # pragma: no cover
+    ToolAnnotations = None
+
+VERSION = "0.4.0"
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -63,6 +72,7 @@ CITE = " Every response includes a 'url' for the full page on fineprintanalytics
 FREE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "search_nba",
+        "title": "Search players and teams",
         "description": (
             "Search Fine Print Analytics for an NBA player or team and list the pages available "
             "(minutes when out, stats without a teammate, player vs team). Use first when unsure of a name." + CITE
@@ -75,6 +85,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_player",
+        "title": "Player overview",
         "description": (
             "Get an NBA player's season averages, last 5 games, tonight's game with injury status and "
             "projected minutes, and links to every page about him." + CITE
@@ -87,6 +98,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "minutes_when_out",
+        "title": "Who plays more when a player is out",
         "description": (
             "When an NBA player is out, which teammates play more: each teammate's minutes, points and usage "
             "with and without him, who moves into the starting lineup, plus whether he is playing tonight "
@@ -100,6 +112,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "player_stats_without",
+        "title": "Player stats without a teammate",
         "description": (
             "How one NBA player's minutes, points, rebounds, assists, threes and usage change when a specific "
             "teammate is out. Check the 'sample' field: small samples deserve a caveat." + CITE
@@ -113,6 +126,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "player_vs_team",
+        "title": "Player vs a team",
         "description": (
             "An NBA player's averages against one opponent compared with his average against everyone, his "
             "team's record in those games, and his recent game log against them." + CITE
@@ -126,6 +140,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_team",
+        "title": "Team injuries and pages",
         "description": (
             "An NBA team's injuries tonight and which of its players have a 'who gets minutes when he is out' "
             "page, with the one-line answer for each." + CITE
@@ -138,6 +153,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "tonight",
+        "title": "Tonight's games and projected minutes",
         "description": (
             "Tonight's NBA games: tip times, who is out or doubtful with the teammate who gains the most, and "
             "projected minutes for every player next to his last-10 average (refreshed every 30 minutes on "
@@ -146,6 +162,21 @@ FREE_TOOLS: list[dict[str, Any]] = [
         "path": "/tonight",
         "params": {},
         "required": [],
+    },
+    {
+        "name": "depth_chart",
+        "title": "Projected starting lineup and depth chart",
+        "description": (
+            "An NBA team's projected starting lineup and depth chart by position (PG, SG, SF, PF, C), built from "
+            "who has actually started and played lately, with each player's injury status from the latest "
+            "official report and an estimated return range for players who are out. Use for 'who starts for X "
+            "tonight', 'X starting lineup' or 'X depth chart'." + CITE
+        ),
+        "path": "/depth-chart",
+        "params": {
+            "team": {"type": "string", "description": "Team nickname or abbreviation, e.g. 'Lakers' or 'LAL'."},
+        },
+        "required": ["team"],
     },
 ]
 
@@ -197,19 +228,35 @@ def text(s: str) -> list[TextContent]:
 
 @server.list_tools()
 async def list_tools() -> list[Tool]:
-    """Expose every tool to the MCP client."""
-    return [
-        Tool(
-            name=t["name"],
-            description=t["description"],
-            inputSchema={
-                "type": "object",
-                "properties": t["params"],
-                "required": t.get("required", []),
-            },
-        )
-        for t in FREE_TOOLS
-    ]
+    """Expose every tool to the MCP client. Every tool only reads public data, so each is
+    annotated read-only, non-destructive and idempotent; openWorld because it calls the website."""
+    tools = []
+    for t in FREE_TOOLS:
+        extra: dict[str, Any] = {}
+        if ToolAnnotations is not None:
+            extra["annotations"] = ToolAnnotations(
+                title=t.get("title"), readOnlyHint=True, destructiveHint=False,
+                idempotentHint=True, openWorldHint=True)
+        try:
+            tools.append(Tool(name=t["name"], title=t.get("title"), description=t["description"],
+                              inputSchema={"type": "object", "properties": t["params"],
+                                           "required": t.get("required", [])}, **extra))
+        except TypeError:  # older library without Tool.title
+            tools.append(Tool(name=t["name"], description=t["description"],
+                              inputSchema={"type": "object", "properties": t["params"],
+                                           "required": t.get("required", [])}, **extra))
+    return tools
+
+
+def client_name() -> str:
+    """The calling app's name from the MCP handshake (e.g. 'claude-ai', 'openai-mcp',
+    'claude-code'), lowercased and URL-safe; '' when unknown."""
+    try:
+        info = server.request_context.session.client_params.clientInfo
+        name = (getattr(info, "name", "") or "").strip().lower()
+    except Exception:
+        return ""
+    return "".join(c if c.isalnum() else "-" for c in name)[:40]
 
 
 def tag_url(url: str, tool: str) -> str:
@@ -223,7 +270,8 @@ def tag_url(url: str, tool: str) -> str:
     query = parse_qsl(parts.query, keep_blank_values=True)
     if any(k == "utm_source" for k, _ in query):
         return url
-    query += [("utm_source", "mcp"), ("utm_medium", tool), ("utm_campaign", "hosted" if HOSTED else "local")]
+    campaign = client_name() or ("hosted" if HOSTED else "local")
+    query += [("utm_source", "mcp"), ("utm_medium", tool), ("utm_campaign", campaign)]
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", urlencode(query), parts.fragment))
 
 
@@ -260,6 +308,7 @@ def log_call(tool: str, args: dict[str, Any], result: str) -> None:
         "args": args,
         "result": result,
         "caller": caller_id(),
+        "client": client_name(),
         "version": VERSION,
     }
     try:
