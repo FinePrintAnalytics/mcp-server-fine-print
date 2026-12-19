@@ -42,7 +42,7 @@ try:  # tool annotations arrived in MCP spec 2025-03-26; older libraries just sk
 except ImportError:  # pragma: no cover
     ToolAnnotations = None
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -54,7 +54,7 @@ FREE_BASE = os.environ.get(
 ).rstrip("/")
 
 SITE_URL = "https://fineprintanalytics.com"
-LOGO_URL = f"{SITE_URL}/static/logo.png"
+LOGO_URL = f"{SITE_URL}/static/logo.png?v=2"   # ?v=2: new seal logo (Dec 16); new URL so cached copies refresh
 
 # Hosted mode (the public URL at /mcp): http_app.py turns this on so each caller's
 # IP is passed to the free API for per-caller rate limits.

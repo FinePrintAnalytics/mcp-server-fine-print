@@ -17,7 +17,7 @@ import uvicorn
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Route
 
 from . import server as srv
@@ -61,6 +61,11 @@ async def glama(request: Request) -> JSONResponse:
     })
 
 
+async def favicon(request: Request) -> RedirectResponse:
+    """Apps look for an icon at /favicon.ico on this host; send them to the site's current one."""
+    return RedirectResponse("https://fineprintanalytics.com/favicon.ico", status_code=301)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app):
     async with session_manager.run():
@@ -70,6 +75,7 @@ async def lifespan(app):
 app = Starlette(
     routes=[
         Route("/", endpoint=info),
+        Route("/favicon.ico", endpoint=favicon),
         Route("/.well-known/glama.json", endpoint=glama),
         Route("/mcp", endpoint=MCPEndpoint()),
     ],
