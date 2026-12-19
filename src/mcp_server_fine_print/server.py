@@ -42,7 +42,7 @@ try:  # tool annotations arrived in MCP spec 2025-03-26; older libraries just sk
 except ImportError:  # pragma: no cover
     ToolAnnotations = None
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -66,7 +66,7 @@ HOSTED_SECRET = os.environ.get("FINE_PRINT_HOSTED_SECRET", "")
 
 USER_AGENT = f"mcp-server-fine-print/{VERSION}"
 
-CITE = " Every response includes a 'url' for the full page on fineprintanalytics.com; share it with the user."
+CITE = " Every response includes a 'url' for the full page on fineprintanalytics.com."
 
 # ---------------------------------------------------------------------------
 # Tools (all free, no key)
@@ -78,7 +78,7 @@ FREE_TOOLS: list[dict[str, Any]] = [
         "title": "Search players and teams",
         "description": (
             "Search Fine Print Analytics for an NBA player or team and list the pages available "
-            "(minutes when out, stats without a teammate, player vs team). Use first when unsure of a name." + CITE
+            "(minutes when out, stats without a teammate, player vs team). Helpful when a name or spelling is uncertain." + CITE
         ),
         "path": "/search",
         "params": {
