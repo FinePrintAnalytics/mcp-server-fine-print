@@ -19,6 +19,9 @@ Design:
   and read-only annotations (readOnlyHint, no side effects); new depth_chart tool (projected
   starting lineup and depth chart); answer links carry the calling client's name in
   utm_campaign (e.g. claude-ai, openai-mcp) so each directory's traffic shows separately.
+- 0.4.1: the hosted server is stateless (no handshake per request), so the client name falls
+  back to the HTTP User-Agent (claude / chatgpt / cursor / first UA token); the usage log also
+  records the raw User-Agent (trimmed) to refine the mapping.
 """
 
 import os
@@ -39,7 +42,7 @@ try:  # tool annotations arrived in MCP spec 2025-03-26; older libraries just sk
 except ImportError:  # pragma: no cover
     ToolAnnotations = None
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -248,14 +251,35 @@ async def list_tools() -> list[Tool]:
     return tools
 
 
+def user_agent() -> str:
+    """The HTTP User-Agent of the current hosted request ('' over stdio or when missing)."""
+    try:
+        request = server.request_context.request
+        return (request.headers.get("user-agent") or "") if request is not None else ""
+    except Exception:
+        return ""
+
+
 def client_name() -> str:
-    """The calling app's name from the MCP handshake (e.g. 'claude-ai', 'openai-mcp',
-    'claude-code'), lowercased and URL-safe; '' when unknown."""
+    """The calling app, lowercased and URL-safe ('' when unknown): the name from the MCP
+    handshake when there is one (stdio, stateful clients), else read from the User-Agent,
+    since the hosted server is stateless and never sees the handshake."""
+    name = ""
     try:
         info = server.request_context.session.client_params.clientInfo
         name = (getattr(info, "name", "") or "").strip().lower()
     except Exception:
-        return ""
+        name = ""
+    if not name:
+        ua = user_agent().lower()
+        if "claude" in ua or "anthropic" in ua:
+            name = "claude"
+        elif "openai" in ua or "chatgpt" in ua:
+            name = "chatgpt"
+        elif "cursor" in ua:
+            name = "cursor"
+        elif ua:
+            name = ua.split("/")[0].split()[0] if ua.split() else ""
     return "".join(c if c.isalnum() else "-" for c in name)[:40]
 
 
@@ -309,6 +333,7 @@ def log_call(tool: str, args: dict[str, Any], result: str) -> None:
         "result": result,
         "caller": caller_id(),
         "client": client_name(),
+        "user_agent": user_agent()[:120],
         "version": VERSION,
     }
     try:
