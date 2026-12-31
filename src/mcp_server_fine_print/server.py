@@ -159,8 +159,9 @@ FREE_TOOLS: list[dict[str, Any]] = [
         "title": "Tonight's games and projected minutes",
         "description": (
             "Tonight's NBA games: tip times, who is out or doubtful with the teammate who gains the most, and "
-            "projected minutes for every player next to his last-10 average (refreshed every 30 minutes on "
-            "game days from about 6 AM ET)." + CITE
+            "projected minutes for every player next to his last-10 average. The injury list is current; the "
+            "projected minutes are from about 9 AM ET, minus anyone ruled out since. The page in 'url' has the "
+            "latest projections, updated through the day." + CITE
         ),
         "path": "/tonight",
         "params": {},
