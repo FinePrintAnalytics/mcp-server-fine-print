@@ -3,7 +3,7 @@ Fine Print Analytics MCP Server.
 
 Gives Claude Desktop (and other MCP clients like Cursor) live NBA injury and
 rotation data: who gets minutes when a player is out, player stats without a
-teammate, player vs team, team pages and tonight's projected minutes.
+teammate, player vs team, team pages, the injury report, past injuries and tonight's projected minutes.
 
 Design:
 - Every tool is free and needs no key. Each maps to one GET against
@@ -22,6 +22,7 @@ Design:
 - 0.4.1: the hosted server is stateless (no handshake per request), so the client name falls
   back to the HTTP User-Agent (claude / chatgpt / cursor / first UA token); the usage log also
   records the raw User-Agent (trimmed) to refine the mapping.
+- Jan 2027: injury_report and injury_history tools.
 """
 
 import os
@@ -165,6 +166,40 @@ FREE_TOOLS: list[dict[str, Any]] = [
         ),
         "path": "/tonight",
         "params": {},
+        "required": [],
+    },
+    {
+        "name": "injury_report",
+        "title": "Injury report and today's status changes",
+        "description": (
+            "Every NBA player on the official injury report right now: status, reason, games missed and last game "
+            "played, plus every status change on today's reports with the report time (for example Doubtful to Out at "
+            "5:30 PM ET). Every filter is optional. Use for 'who is out for X', 'X injury report', 'is player X out' "
+            "or 'who was ruled out today'." + CITE
+        ),
+        "path": "/injuries",
+        "params": {
+            "team": {"type": "string", "description": "Team nickname or abbreviation, e.g. 'Mavericks' or 'DAL'. Leave out for the whole league."},
+            "player": {"type": "string", "description": "One player's name, e.g. 'Cooper Flagg'."},
+            "status": {"type": "string", "enum": ["out", "doubtful", "questionable", "probable"], "description": "Only players with this status."},
+        },
+        "required": [],
+    },
+    {
+        "name": "injury_history",
+        "title": "Past injuries and games missed",
+        "description": (
+            "NBA injury history since October 2022: each absence with the injury, first and last game missed, games "
+            "missed and whether the player returned, newest first, with the total games missed. Needs at least one "
+            "filter. Use for 'X injury history' or 'how many games has X missed'." + CITE
+        ),
+        "path": "/injury-history",
+        "params": {
+            "player": {"type": "string", "description": "Player name, e.g. 'Joel Embiid'."},
+            "team": {"type": "string", "description": "Team nickname or abbreviation, e.g. '76ers'."},
+            "injury": {"type": "string", "description": "Words in the injury, e.g. 'hamstring' or 'ankle sprain'."},
+            "season": {"type": "string", "description": "Season, e.g. '2025-26'."},
+        },
         "required": [],
     },
     {
